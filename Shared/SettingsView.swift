@@ -38,6 +38,8 @@ struct SettingsView: View {
                     shortcut("Return or ⌘S", "Save frame")
                     shortcut("⌘+  ⌘−  ⌘0", "Zoom in / out / fit")
                     shortcut("Pinch, two-finger drag", "Zoom and move around")
+                    shortcut("Drag timeline", "Scrub through frames")
+                    shortcut("Pinch timeline", "Finer / coarser scrubbing")
                     shortcut("Double-tap", "Zoom in / back to fit")
                     shortcut("Pencil double-tap", "Next frame")
                     shortcut("Pencil squeeze", "Save frame")

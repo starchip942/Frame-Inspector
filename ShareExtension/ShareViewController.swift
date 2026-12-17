@@ -7,6 +7,17 @@ import UniformTypeIdentifiers
 final class ShareViewController: UIViewController {
     private let loader = SharedVideoLoader()
 
+    // Open full screen like an editor, not as a small pop-up sheet.
+    override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
+        super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
+        modalPresentationStyle = .fullScreen
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        modalPresentationStyle = .fullScreen
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black

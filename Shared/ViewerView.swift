@@ -5,9 +5,8 @@ struct ViewerView: View {
     private let onClose: () -> Void
 
     @State private var showSettings = false
+    @State private var showCloseConfirm = false
     @State private var fitRequest = 0
-    @State private var scrubFrame: Double = 0
-    @State private var isScrubbing = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     init(source: VideoSource, onClose: @escaping () -> Void) {
@@ -16,7 +15,6 @@ struct ViewerView: View {
     }
 
     private var compact: Bool { horizontalSizeClass == .compact }
-    private var shownFrame: Int { isScrubbing ? Int(scrubFrame.rounded()) : model.currentFrame }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,7 +33,7 @@ struct ViewerView: View {
                     ZoomablePlayerView(
                         player: model.player,
                         videoSize: model.displaySize,
-                        keyboardActive: !showSettings,
+                        keyboardActive: !showSettings && !showCloseConfirm,
                         fitRequest: fitRequest,
                         onStep: { model.step($0) },
                         onTogglePlay: { model.togglePlay() },
@@ -53,6 +51,13 @@ struct ViewerView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView().presentationDetents([.medium, .large])
         }
+        .confirmationDialog("Close this video?", isPresented: $showCloseConfirm, titleVisibility: .visible) {
+            Button("Close Video", role: .destructive) {
+                model.close()
+                onClose()
+            }
+            Button("Keep Editing", role: .cancel) {}
+        }
         .task(id: model.toast?.id) {
             guard model.toast != nil else { return }
             try? await Task.sleep(nanoseconds: 2_200_000_000)
@@ -66,10 +71,9 @@ struct ViewerView: View {
     private var topBar: some View {
         HStack(spacing: 12) {
             Button {
-                model.close()
-                onClose()
+                if model.state == .ready { showCloseConfirm = true } else { model.close(); onClose() }
             } label: {
-                Image(systemName: "xmark")
+                Image(systemName: "chevron.backward")
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 36, height: 36)
                     .background(Color.white.opacity(0.12), in: Circle())
@@ -100,30 +104,26 @@ struct ViewerView: View {
     // MARK: Bottom controls
 
     private var controls: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             HStack {
-                Text("Frame \(shownFrame + 1) of \(model.totalFrames)")
+                Text("Frame \(model.currentFrame + 1) of \(model.totalFrames)")
                 Spacer()
-                Text(formatTimecode(Double(shownFrame) / model.frameRate))
+                Text(formatTimecode(Double(model.currentFrame) / model.frameRate))
             }
             .font(.footnote.monospacedDigit())
             .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
 
-            Slider(
-                value: Binding(
-                    get: { isScrubbing ? scrubFrame : Double(model.currentFrame) },
-                    set: { value in
-                        scrubFrame = value
-                        model.seek(toFrame: Int(value.rounded()))
-                    }
-                ),
-                in: 0...Double(max(model.totalFrames - 1, 1)),
-                onEditingChanged: { editing in
-                    if editing { scrubFrame = Double(model.currentFrame) }
-                    isScrubbing = editing
-                }
+            TimelineView(
+                asset: model.asset,
+                totalFrames: model.totalFrames,
+                frameRate: model.frameRate,
+                aspect: model.displaySize.height > 0 ? model.displaySize.width / model.displaySize.height : 16 / 9,
+                currentFrame: model.currentFrame,
+                onScrub: { model.seek(toFrame: $0) },
+                onScrubStart: { model.pause() }
             )
-            .tint(.white)
+            .frame(height: 84)
 
             HStack(spacing: compact ? 6 : 14) {
                 controlButton("chevron.left.2", label: "Back 10 frames") { model.step(-10) }
@@ -154,9 +154,9 @@ struct ViewerView: View {
                 .disabled(model.isSaving)
                 .accessibilityLabel("Save frame to Photos")
             }
+            .padding(.horizontal, 16)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
+        .padding(.top, 10)
         .padding(.bottom, 10)
         .background(Color(white: 0.09))
     }

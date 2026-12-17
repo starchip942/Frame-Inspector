@@ -146,6 +146,10 @@ final class VideoModel: ObservableObject {
         }
     }
 
+    func pause() {
+        player.pause()
+    }
+
     func togglePlay() {
         guard state == .ready else { return }
         if player.timeControlStatus == .paused {

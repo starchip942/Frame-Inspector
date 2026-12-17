@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
@@ -18,7 +21,6 @@ jobs:
 
       - name: Build app (unsigned)
         run: |
-          set -o pipefail
           xcodebuild \
             -project FrameStepper.xcodeproj \
             -scheme FrameStepper \
@@ -29,7 +31,11 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build | tail -n 80
+            build > build.log 2>&1 || {
+              grep -E "error:" build.log | sort -u | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+              tail -n 60 build.log
+              exit 1
+            }
 
       - name: Package IPA
         run: |
@@ -46,3 +52,10 @@ jobs:
         with:
           name: FrameStepper-ipa
           path: FrameStepper.ipa
+
+      - name: Publish IPA as the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest FrameStepper.ipa --title "Latest build" --notes "Built from commit ${GITHUB_SHA::7}"

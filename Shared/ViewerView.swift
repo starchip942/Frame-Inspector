@@ -35,6 +35,8 @@ struct ViewerView: View {
                         videoSize: model.displaySize,
                         keyboardActive: !showSettings && !showCloseConfirm,
                         fitRequest: fitRequest,
+                        rotationDegrees: model.rotationDegrees,
+                        onRotate: { model.rotate(by: $0) },
                         onStep: { model.step($0) },
                         onTogglePlay: { model.togglePlay() },
                         onSave: { model.saveCurrentFrame() }
@@ -43,6 +45,7 @@ struct ViewerView: View {
             }
             .clipped()
             .overlay(alignment: .top) { toastView }
+            .overlay(alignment: .topTrailing) { rotationBadge }
 
             if model.state == .ready { controls }
         }
@@ -125,40 +128,66 @@ struct ViewerView: View {
             )
             .frame(height: 84)
 
-            HStack(spacing: compact ? 6 : 14) {
-                controlButton("chevron.left.2", label: "Back 10 frames") { model.step(-10) }
-                controlButton("chevron.left", label: "Previous frame", big: true) { model.step(-1) }
-                controlButton(model.isPlaying ? "pause.fill" : "play.fill", label: "Play or pause") { model.togglePlay() }
-                controlButton("chevron.right", label: "Next frame", big: true) { model.step(1) }
-                controlButton("chevron.right.2", label: "Forward 10 frames") { model.step(10) }
-
-                Spacer(minLength: 4)
-
-                controlButton("arrow.down.right.and.arrow.up.left", label: "Fit to screen") { fitRequest += 1 }
-
-                Button { model.saveCurrentFrame() } label: {
-                    HStack(spacing: 6) {
-                        if model.isSaving {
-                            ProgressView().tint(.black)
-                        } else {
-                            Image(systemName: "square.and.arrow.down")
+            Group {
+                if compact {
+                    VStack(spacing: 6) {
+                        HStack(spacing: 6) { navButtons }
+                        HStack(spacing: 6) {
+                            toolButtons
+                            Spacer(minLength: 4)
+                            saveButton
                         }
-                        Text("Save")
                     }
-                    .font(.headline)
-                    .padding(.horizontal, compact ? 14 : 20)
-                    .frame(height: 44)
-                    .background(Color.white, in: Capsule())
-                    .foregroundStyle(.black)
+                } else {
+                    HStack(spacing: 14) {
+                        navButtons
+                        Spacer(minLength: 4)
+                        toolButtons
+                        saveButton
+                    }
                 }
-                .disabled(model.isSaving)
-                .accessibilityLabel("Save frame to Photos")
             }
             .padding(.horizontal, 16)
         }
         .padding(.top, 10)
         .padding(.bottom, 10)
         .background(Color(white: 0.09))
+    }
+
+    @ViewBuilder
+    private var navButtons: some View {
+        controlButton("chevron.left.2", label: "Back 10 frames") { model.step(-10) }
+        controlButton("chevron.left", label: "Previous frame", big: true) { model.step(-1) }
+        controlButton(model.isPlaying ? "pause.fill" : "play.fill", label: "Play or pause") { model.togglePlay() }
+        controlButton("chevron.right", label: "Next frame", big: true) { model.step(1) }
+        controlButton("chevron.right.2", label: "Forward 10 frames") { model.step(10) }
+    }
+
+    @ViewBuilder
+    private var toolButtons: some View {
+        controlButton("rotate.left", label: "Rotate left 15 degrees") { model.rotate(by: -15) }
+        controlButton("rotate.right", label: "Rotate right 15 degrees") { model.rotate(by: 15) }
+        controlButton("arrow.down.right.and.arrow.up.left", label: "Fit to screen") { fitRequest += 1 }
+    }
+
+    private var saveButton: some View {
+        Button { model.saveCurrentFrame() } label: {
+            HStack(spacing: 6) {
+                if model.isSaving {
+                    ProgressView().tint(.black)
+                } else {
+                    Image(systemName: "square.and.arrow.down")
+                }
+                Text("Save")
+            }
+            .font(.headline)
+            .padding(.horizontal, compact ? 18 : 20)
+            .frame(height: 44)
+            .background(Color.white, in: Capsule())
+            .foregroundStyle(.black)
+        }
+        .disabled(model.isSaving)
+        .accessibilityLabel("Save frame to Photos")
     }
 
     private func controlButton(_ symbol: String, label: String, big: Bool = false,
@@ -171,6 +200,27 @@ struct ViewerView: View {
         }
         .foregroundStyle(.white)
         .accessibilityLabel(label)
+    }
+
+    // MARK: Rotation badge
+
+    @ViewBuilder
+    private var rotationBadge: some View {
+        if model.rotationDegrees != 0 {
+            Button { model.resetRotation() } label: {
+                HStack(spacing: 4) {
+                    Text("\(Int(model.rotationDegrees))°").monospacedDigit()
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+            }
+            .padding(10)
+            .accessibilityLabel("Reset rotation")
+        }
     }
 
     // MARK: Toast

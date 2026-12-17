@@ -9,6 +9,8 @@ struct ZoomablePlayerView: UIViewControllerRepresentable {
     let videoSize: CGSize
     var keyboardActive: Bool
     var fitRequest: Int
+    var rotationDegrees: Double = 0
+    var onRotate: @MainActor (Double) -> Void = { _ in }
     var onStep: @MainActor (Int) -> Void
     var onTogglePlay: @MainActor () -> Void
     var onSave: @MainActor () -> Void
@@ -26,6 +28,7 @@ struct ZoomablePlayerView: UIViewControllerRepresentable {
             controller.lastFitRequest = fitRequest
             controller.zoomToFit(animated: true)
         }
+        controller.setRotation(rotationDegrees)
         if keyboardActive { controller.claimKeyboard() }
     }
 
@@ -33,6 +36,7 @@ struct ZoomablePlayerView: UIViewControllerRepresentable {
         controller.onStep = onStep
         controller.onTogglePlay = onTogglePlay
         controller.onSave = onSave
+        controller.onRotate = onRotate
         controller.keyboardActive = keyboardActive
     }
 }
@@ -46,11 +50,15 @@ final class ZoomPlayerController: UIViewController, UIScrollViewDelegate, UIPenc
     var onStep: @MainActor (Int) -> Void = { _ in }
     var onTogglePlay: @MainActor () -> Void = {}
     var onSave: @MainActor () -> Void = {}
+    var onRotate: @MainActor (Double) -> Void = { _ in }
     var keyboardActive = true
     var lastFitRequest = 0
 
     private let scrollView = UIScrollView()
     private let playerView = PlayerLayerView()
+    private let containerView = UIView()
+    private var rotation: Double = 0
+    private var contentBox: CGSize = .zero
     private let videoSize: CGSize
     private var isAtFit = true
     private var lastBoundsSize: CGSize = .zero
@@ -82,10 +90,12 @@ final class ZoomPlayerController: UIViewController, UIScrollViewDelegate, UIPenc
         scrollView.bouncesZoom = true
         view.addSubview(scrollView)
 
-        playerView.frame = CGRect(origin: .zero, size: videoSize)
+        playerView.bounds = CGRect(origin: .zero, size: videoSize)
         playerView.backgroundColor = .black
-        scrollView.addSubview(playerView)
-        scrollView.contentSize = videoSize
+        containerView.backgroundColor = .black
+        containerView.addSubview(playerView)
+        scrollView.addSubview(containerView)
+        layoutContainer()
 
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
         doubleTap.numberOfTapsRequired = 2
@@ -101,7 +111,7 @@ final class ZoomPlayerController: UIViewController, UIScrollViewDelegate, UIPenc
         let size = scrollView.bounds.size
         guard size.width > 0, size.height > 0, size != lastBoundsSize else { return }
         lastBoundsSize = size
-        let fit = min(size.width / videoSize.width, size.height / videoSize.height)
+        let fit = fitScale()
         scrollView.minimumZoomScale = fit
         // Up to 12 points per original video pixel.
         scrollView.maximumZoomScale = max(fit * 4, 12)
@@ -119,7 +129,38 @@ final class ZoomPlayerController: UIViewController, UIScrollViewDelegate, UIPenc
 
     // MARK: Zoom
 
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { playerView }
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { containerView }
+
+    private func fitScale() -> CGFloat {
+        let size = scrollView.bounds.size
+        guard contentBox.width > 0, contentBox.height > 0 else { return 1 }
+        return min(size.width / contentBox.width, size.height / contentBox.height)
+    }
+
+    /// Sizes the zoomable area to hold the turned picture, at real pixel size.
+    private func layoutContainer() {
+        let (w, h) = FrameSaver.rotatedBounds(width: Double(videoSize.width), height: Double(videoSize.height), degrees: rotation)
+        contentBox = CGSize(width: max(w, 1), height: max(h, 1))
+        scrollView.minimumZoomScale = min(scrollView.minimumZoomScale, 0.0001)
+        scrollView.zoomScale = 1
+        containerView.transform = .identity
+        containerView.frame = CGRect(origin: .zero, size: contentBox)
+        playerView.center = CGPoint(x: contentBox.width / 2, y: contentBox.height / 2)
+        playerView.transform = CGAffineTransform(rotationAngle: CGFloat(rotation * .pi / 180))
+        scrollView.contentSize = contentBox
+    }
+
+    func setRotation(_ degrees: Double) {
+        guard abs(degrees - rotation) > 0.0001 else { return }
+        rotation = degrees
+        layoutContainer()
+        let fit = fitScale()
+        scrollView.minimumZoomScale = fit
+        scrollView.maximumZoomScale = max(fit * 4, 12)
+        scrollView.zoomScale = fit
+        isAtFit = true
+        centerContent()
+    }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) { centerContent() }
 
@@ -143,7 +184,7 @@ final class ZoomPlayerController: UIViewController, UIScrollViewDelegate, UIPenc
     private func zoom(by factor: CGFloat) {
         let target = min(max(scrollView.zoomScale * factor, scrollView.minimumZoomScale), scrollView.maximumZoomScale)
         let visible = CGPoint(x: scrollView.bounds.midX, y: scrollView.bounds.midY)
-        let center = scrollView.convert(visible, to: playerView)
+        let center = scrollView.convert(visible, to: containerView)
         zoom(to: target, around: center)
     }
 
@@ -160,7 +201,7 @@ final class ZoomPlayerController: UIViewController, UIScrollViewDelegate, UIPenc
             zoomToFit(animated: true)
         } else {
             let target = min(scrollView.maximumZoomScale, max(scrollView.minimumZoomScale * 4, 1))
-            zoom(to: target, around: gesture.location(in: playerView))
+            zoom(to: target, around: gesture.location(in: containerView))
         }
     }
 
@@ -194,6 +235,8 @@ final class ZoomPlayerController: UIViewController, UIScrollViewDelegate, UIPenc
             command("=", .command, "Zoom In", #selector(zoomInKey)),
             command("-", .command, "Zoom Out", #selector(zoomOutKey)),
             command("0", .command, "Fit to Screen", #selector(fitKey)),
+            command("[", [], "Rotate Left 15°", #selector(rotateLeftKey)),
+            command("]", [], "Rotate Right 15°", #selector(rotateRightKey)),
         ]
     }
 
@@ -206,6 +249,8 @@ final class ZoomPlayerController: UIViewController, UIScrollViewDelegate, UIPenc
     @objc private func zoomInKey() { zoom(by: 1.5) }
     @objc private func zoomOutKey() { zoom(by: 1 / 1.5) }
     @objc private func fitKey() { zoomToFit(animated: true) }
+    @objc private func rotateLeftKey() { onRotate(-15) }
+    @objc private func rotateRightKey() { onRotate(15) }
 
     // MARK: Apple Pencil — double-tap = next frame, squeeze = save
 

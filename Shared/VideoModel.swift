@@ -20,6 +20,8 @@ final class VideoModel: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var isSaving = false
     @Published var toast: Toast?
+    /// Clockwise rotation in degrees, in 15° steps.
+    @Published private(set) var rotationDegrees: Double = 0
 
     private(set) var frameRate: Double = 30
     private(set) var totalFrames: Int = 1
@@ -146,6 +148,15 @@ final class VideoModel: ObservableObject {
         }
     }
 
+    func rotate(by degrees: Double) {
+        var value = (rotationDegrees + degrees).truncatingRemainder(dividingBy: 360)
+        if value > 180 { value -= 360 }
+        if value <= -180 { value += 360 }
+        rotationDegrees = value
+    }
+
+    func resetRotation() { rotationDegrees = 0 }
+
     func pause() {
         player.pause()
     }
@@ -172,6 +183,7 @@ final class VideoModel: ObservableObject {
         let time = player.currentTime()
         let frameNumber = currentFrame + 1
         let mode = AppSettings.metadataMode
+        let rotation = rotationDegrees
 
         let creationDate: Date?
         let location: CLLocation?
@@ -193,7 +205,7 @@ final class VideoModel: ObservableObject {
         let asset = self.asset
         Task {
             do {
-                try await FrameSaver.save(asset: asset, at: time, fileName: fileName,
+                try await FrameSaver.save(asset: asset, at: time, rotationDegrees: rotation, fileName: fileName,
                                           creationDate: creationDate, location: location)
                 if mode == .keep && creationDate == nil {
                     toast = Toast(message: "Saved frame \(frameNumber) (video had no date)", isError: false)

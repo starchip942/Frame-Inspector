@@ -32,7 +32,7 @@ enum AppSettings {
     static let metadataModeKey = "metadataMode"
 
     static var metadataMode: MetadataMode {
-        MetadataMode(rawValue: defaults.string(forKey: metadataModeKey) ?? "") ?? .keep
+        MetadataMode(rawValue: defaults.string(forKey: metadataModeKey) ?? "") ?? .wipe
     }
 }
 

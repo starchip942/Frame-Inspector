@@ -1,0 +1,48 @@
+name: Build IPA
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: brew install xcodegen ldid
+
+      - name: Create Xcode project
+        run: xcodegen generate
+
+      - name: Build app (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project FrameStepper.xcodeproj \
+            -scheme FrameStepper \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tail -n 80
+
+      - name: Package IPA
+        run: |
+          rm -rf Payload
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/FrameStepper.app Payload/
+          # Add the app-group permission so the app and the share menu share settings
+          # (your sideloading tool re-signs the app afterwards).
+          ldid -SApp/FrameStepper.entitlements Payload/FrameStepper.app/PlugIns/FrameStepperShare.appex/FrameStepperShare
+          ldid -SApp/FrameStepper.entitlements Payload/FrameStepper.app/FrameStepper
+          zip -qry FrameStepper.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FrameStepper-ipa
+          path: FrameStepper.ipa
